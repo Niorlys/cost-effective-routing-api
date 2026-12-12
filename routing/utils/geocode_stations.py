@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 from zipfile import ZipFile
 
-from .geography import US_STATE_CODES
+from ..geography import US_STATE_CODES
 from .load_fuel_prices import DEFAULT_CSV_PATH
 from .load_station_coordinates import COORDINATE_COLUMNS, DEFAULT_COORDINATE_PATH
 

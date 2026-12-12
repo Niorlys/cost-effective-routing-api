@@ -10,7 +10,7 @@ from django.db import transaction
 
 
 DEFAULT_CSV_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "fuel-prices-for-be-assessment.csv"
+    Path(__file__).resolve().parents[2] / "data" / "fuel-prices-for-be-assessment.csv"
 )
 CSV_COLUMNS = (
     "OPIS Truckstop ID",

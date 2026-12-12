@@ -6,17 +6,17 @@ from pathlib import Path
 import django
 from django.db import transaction
 
-from .geography import US_STATE_CODES
+from ..geography import US_STATE_CODES
 
 
 DEFAULT_COORDINATE_PATH = (
-    Path(__file__).resolve().parent.parent / "data" / "fuel-station-coordinates.csv"
+    Path(__file__).resolve().parents[2] / "data" / "fuel-station-coordinates.csv"
 )
 COORDINATE_COLUMNS = ("opis_id", "latitude", "longitude", "source", "source_id")
 
 
 def load_station_coordinates(csv_path: Path) -> int:
-    from .models import FuelStation
+    from ..models import FuelStation
 
     coordinates = {}
     with csv_path.open(encoding="utf-8-sig", newline="") as csv_file:

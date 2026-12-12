@@ -4,9 +4,15 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
 
-from routing.geocode_stations import FuelPoint, Location, Station, census_locations, match_osm_locations
-from routing.load_station_coordinates import load_station_coordinates
 from routing.models import FuelStation
+from routing.utils.geocode_stations import (
+    FuelPoint,
+    Location,
+    Station,
+    census_locations,
+    match_osm_locations,
+)
+from routing.utils.load_station_coordinates import load_station_coordinates
 
 
 class GeocodingTests(SimpleTestCase):
@@ -16,7 +22,7 @@ class GeocodingTests(SimpleTestCase):
             2: Station("18 Main Street", "Test City", "KS"),
             3: Station("I-44, EXIT 200", "Test City", "KS"),
         }
-        with TemporaryDirectory() as directory, patch("routing.geocode_stations.urlopen") as request:
+        with TemporaryDirectory() as directory, patch("routing.utils.geocode_stations.urlopen") as request:
             path = Path(directory) / "census-results.csv"
             path.write_text(
                 '1,input,Match,Exact,12 MAIN ST,"-97.5,39.0"\n'
