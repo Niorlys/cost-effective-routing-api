@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.utils.http import parse_http_date_safe
 
 from .geography import US_STATE_CODES
@@ -19,6 +19,7 @@ PHOTON_URL = "https://photon.komoot.io/api/"
 OSRM_URL = "https://router.project-osrm.org/route/v1/driving/"
 OSRM_RATE_LIMIT_KEY = "routing:public-osrm-request"
 GEOCODE_CACHE_SECONDS = 24 * 60 * 60
+ROUTE_CACHE_SECONDS = 60 * 60
 METERS_PER_MILE = Decimal("1609.344")
 ATTRIBUTION = "Routing by OSRM | Map data © OpenStreetMap contributors"
 
@@ -51,14 +52,12 @@ class DrivingRoute:
     distance_miles: Decimal
 
 
-def geocode_us_location(location: str) -> tuple[float, float]:
-    location = " ".join(location.split())
+def geocode_cache_key(location: str) -> str:
     location_digest = sha256(location.casefold().encode()).hexdigest()
-    cache_key = f"routing:geocode:{location_digest}"
-    cached_coordinates = cache.get(cache_key)
-    if cached_coordinates is not None:
-        return cached_coordinates
+    return f"routing:geocode:{location_digest}"
 
+
+def geocode_us_location(location: str) -> tuple[float, float]:
     parameters = {"q": location, "limit": 1}
     _, separator, region = location.rpartition(",")
     if separator and region.strip().upper() in US_STATE_CODES:
@@ -74,7 +73,6 @@ def geocode_us_location(location: str) -> tuple[float, float]:
         raise ProviderError("Unexpected geocoding response.") from error
     if country != "US":
         raise InvalidLocation("The location must be in the United States.")
-    cache.set(cache_key, coordinates, timeout=GEOCODE_CACHE_SECONDS)
     return coordinates
 
 
@@ -85,10 +83,17 @@ def check_routing_rate_limit() -> None:
 
 def get_driving_route(start: tuple[float, float], finish: tuple[float, float]) -> DrivingRoute:
     path = ";".join(f"{longitude},{latitude}" for longitude, latitude in (start, finish))
-    query = urlencode({"geometries": "geojson", "overview": "full", "generate_hints": "false"})
+    route_digest = sha256(path.encode()).hexdigest()
+    cache_key = f"routing:route:{route_digest}"
+    route_cache = caches["routes"]
+    cached_route = route_cache.get(cache_key)
+    if cached_route is not None:
+        return cached_route
+
     if not cache.add(OSRM_RATE_LIMIT_KEY, True, timeout=1):
         raise RouteRateLimited()
 
+    query = urlencode({"geometries": "geojson", "overview": "full", "generate_hints": "false"})
     result = _request_json(f"{OSRM_URL}{path}?{query}", check_route_error=True)
     if result.get("code") in ("NoRoute", "NoSegment"):
         raise RouteUnavailable("No driving route connects the requested locations.")
@@ -109,7 +114,9 @@ def get_driving_route(start: tuple[float, float], finish: tuple[float, float]) -
             raise ValueError("Invalid distance or route geometry.")
     except (IndexError, InvalidOperation, KeyError, TypeError, ValueError) as error:
         raise ProviderError("Unexpected directions response.") from error
-    return DrivingRoute(coordinates, meters / METERS_PER_MILE)
+    driving_route = DrivingRoute(coordinates, meters / METERS_PER_MILE)
+    route_cache.set(cache_key, driving_route, timeout=ROUTE_CACHE_SECONDS)
+    return driving_route
 
 
 def _request_json(url: str, *, check_route_error: bool = False) -> dict:

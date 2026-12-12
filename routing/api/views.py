@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+
+from django.core.cache import cache
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -8,21 +11,49 @@ from routing.fuel_optimizer import NoFeasibleFuelPlan
 from routing.models import FuelStation
 from routing.route_provider import (
     ATTRIBUTION,
+    GEOCODE_CACHE_SECONDS,
     InvalidLocation,
     ProviderError,
     RouteRateLimited,
     RouteUnavailable,
     check_routing_rate_limit,
+    geocode_cache_key,
     geocode_us_location,
     get_driving_route,
 )
 from routing.services import plan_fuel_stops
-from enum import StrEnum
+
 from .serializers import RouteRequestSerializer, RouteResponseSerializer
 
-class RouteStatus(StrEnum):
-    START = "start"
-    FINISH = "finish"
+
+def _resolve_locations(start: str, finish: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    locations = {"start": " ".join(start.split()), "finish": " ".join(finish.split())}
+    keys = {field: geocode_cache_key(location) for field, location in locations.items()}
+    coordinates = cache.get_many(keys.values())
+    pending = {}
+    for field, key in keys.items():
+        if key not in coordinates:
+            pending.setdefault(key, locations[field])
+
+    if pending:
+        check_routing_rate_limit()
+        with ThreadPoolExecutor(max_workers=len(pending)) as executor:
+            lookups = {
+                key: executor.submit(geocode_us_location, location)
+                for key, location in pending.items()
+            }
+            for field, key in keys.items():
+                if key in coordinates:
+                    continue
+                try:
+                    point = lookups[key].result()
+                except InvalidLocation as error:
+                    raise ValidationError({field: [str(error)]}) from error
+                cache.set(key, point, timeout=GEOCODE_CACHE_SECONDS)
+                coordinates[key] = point
+
+    return coordinates[keys["start"]], coordinates[keys["finish"]]
+
 
 @api_view(["POST"])
 def calculate_route(request):
@@ -30,14 +61,9 @@ def calculate_route(request):
     serializer.is_valid(raise_exception=True)
 
     try:
-        check_routing_rate_limit()
-        locations = []
-        for field in (RouteStatus.START, RouteStatus.FINISH):
-            try:
-                locations.append(geocode_us_location(serializer.validated_data[field]))
-            except InvalidLocation as error:
-                raise ValidationError({field: [str(error)]}) from error
-        start, finish = locations
+        start, finish = _resolve_locations(
+            serializer.validated_data["start"], serializer.validated_data["finish"]
+        )
         route = get_driving_route(start, finish)
     except RouteUnavailable as error:
         return Response({"detail": str(error)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
