@@ -42,6 +42,7 @@ class RouteRateLimited(ProviderError):
     def __init__(
         self, message: str = "Try another route request in one second.", retry_after: int = 1
     ):
+        """Store the error message and the number of seconds to wait before retrying."""
         super().__init__(message)
         self.retry_after = retry_after
 
@@ -53,11 +54,17 @@ class DrivingRoute:
 
 
 def geocode_cache_key(location: str) -> str:
+    """Build a case-insensitive cache key for a whitespace-normalized location."""
     location_digest = sha256(location.casefold().encode()).hexdigest()
     return f"routing:geocode:{location_digest}"
 
 
 def geocode_us_location(location: str) -> tuple[float, float]:
+    """Resolve a location through Photon and return (longitude, latitude).
+
+    Raise InvalidLocation if Photon finds no match or its top match is outside
+    the United States.
+    """
     parameters = {"q": location, "limit": 1}
     _, separator, region = location.rpartition(",")
     if separator and region.strip().upper() in US_STATE_CODES:
@@ -77,11 +84,17 @@ def geocode_us_location(location: str) -> tuple[float, float]:
 
 
 def check_routing_rate_limit() -> None:
+    """Raise RouteRateLimited while the local OSRM request limit is active."""
     if cache.get(OSRM_RATE_LIMIT_KEY):
         raise RouteRateLimited()
 
 
 def get_driving_route(start: tuple[float, float], finish: tuple[float, float]) -> DrivingRoute:
+    """Return the driving route and distance in miles for two lon/lat pairs.
+
+    Use the cached route when available. On a cache miss, enforce the local OSRM
+    request limit and cache the validated route on success.
+    """
     path = ";".join(f"{longitude},{latitude}" for longitude, latitude in (start, finish))
     route_digest = sha256(path.encode()).hexdigest()
     cache_key = f"routing:route:{route_digest}"
@@ -120,6 +133,11 @@ def get_driving_route(start: tuple[float, float], finish: tuple[float, float]) -
 
 
 def _request_json(url: str, *, check_route_error: bool = False) -> dict:
+    """Fetch a provider's JSON object and translate HTTP or decoding failures.
+
+    When check_route_error is enabled, return OSRM's NoRoute and NoSegment
+    payloads from HTTP 400 responses so the caller can handle them.
+    """
     request = Request(
         url,
         headers={
@@ -155,6 +173,7 @@ def _request_json(url: str, *, check_route_error: bool = False) -> dict:
 
 
 def _retry_after_seconds(value: str) -> int:
+    """Parse Retry-After as seconds or an HTTP date, with a one-second minimum."""
     try:
         return max(1, int(value))
     except ValueError:
@@ -163,6 +182,7 @@ def _retry_after_seconds(value: str) -> int:
 
 
 def _coordinates(point: list) -> tuple[float, float]:
+    """Convert a coordinate pair to floats and validate its longitude and latitude."""
     longitude, latitude = map(float, point)
     if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
         raise ValueError("Coordinates are outside the latitude and longitude ranges.")
