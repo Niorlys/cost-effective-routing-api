@@ -37,6 +37,10 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    # add DRF
+    'rest_framework',
+    # routing app,
+    'routing',
 ]
 
 MIDDLEWARE = [
