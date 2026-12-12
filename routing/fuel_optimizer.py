@@ -1,3 +1,5 @@
+"""Optimize fuel purchases along a fixed driving route."""
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
@@ -13,6 +15,8 @@ class NoFeasibleFuelPlan(ValueError):
 
 @dataclass(frozen=True)
 class FuelCandidate:
+    """A station's mile marker and price per gallon along the route."""
+
     station_id: int
     mile: Decimal
     price_per_gallon: Decimal
@@ -20,6 +24,8 @@ class FuelCandidate:
 
 @dataclass(frozen=True)
 class FuelStop:
+    """A planned purchase at a station, measured in gallons."""
+
     station_id: int
     mile: Decimal
     price_per_gallon: Decimal
@@ -28,6 +34,8 @@ class FuelStop:
 
 @dataclass(frozen=True)
 class FuelPlan:
+    """Ordered stops, total fuel consumption, and purchase cost in USD."""
+
     fuel_stops: tuple[FuelStop, ...]
     fuel_consumed_gallons: Decimal
     fuel_purchase_cost_usd: Decimal
@@ -36,7 +44,13 @@ class FuelPlan:
 def optimize_fuel_stops(
     total_miles: Decimal, candidates: Sequence[FuelCandidate]
 ) -> FuelPlan:
-    """Find the cheapest purchases along a fixed route, starting with a full tank."""
+    """Minimize fuel spending from a full 50-gallon tank at 10 miles per gallon.
+
+    Buy enough to reach the next cheaper station within range. When none is
+    reachable, buy up to the tank capacity or the fuel needed to finish the trip,
+    whichever is less. Raise NoFeasibleFuelPlan if the available stations cannot
+    cover the route.
+    """
     if not total_miles.is_finite() or total_miles < 0:
         raise ValueError("The route distance must be finite and nonnegative.")
 

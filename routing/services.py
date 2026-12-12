@@ -1,3 +1,5 @@
+"""Find stations near a driving route and build a fuel plan."""
+
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from decimal import Decimal
@@ -19,7 +21,11 @@ def plan_fuel_stops(
     *,
     max_station_distance_miles: float = 2.0,
 ) -> FuelPlan:
-    """Plan fuel purchases for a route with GeoJSON-order (longitude, latitude) points."""
+    """Plan fuel purchases using GeoJSON points in (longitude, latitude) order.
+
+    Only trips beyond the starting tank's range require a station search. Fuel
+    consumption is based on the driving distance reported by the router.
+    """
     if not total_miles.is_finite() or total_miles < 0:
         raise ValueError("The route distance must be finite and nonnegative.")
     if total_miles <= MAX_RANGE_MILES:
@@ -34,6 +40,12 @@ def find_fuel_candidates(
     total_miles: Decimal,
     max_station_distance_miles: float,
 ) -> list[FuelCandidate]:
+    """Find geocoded U.S. stations within the search radius of the route.
+
+    Project each station onto its closest route segment and scale that position
+    to the driving distance in miles. Use the median of each station's stored
+    positive prices as its price per gallon.
+    """
     if len(coordinates) < 2 or any(
         not (-180 <= longitude <= 180 and -90 <= latitude <= 90)
         for longitude, latitude in coordinates
@@ -108,4 +120,5 @@ def find_fuel_candidates(
 
 
 def _longitude_delta(start: float, end: float) -> float:
+    """Return the signed shortest longitude difference in degrees."""
     return (end - start + 180) % 360 - 180
