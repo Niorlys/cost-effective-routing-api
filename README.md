@@ -1,5 +1,17 @@
 # Cost-Effective Routing API
 
+## Run with Docker
+
+From the repository root, start the API with Docker Compose.
+
+```bash
+docker compose up --build
+```
+
+The API is available at `http://127.0.0.1:8000/api/route/`. The image pins Python and `uv` by digest and uses `uv pip sync` to install the versions in `requirements.txt`.
+
+The build prepares SQLite using the bundled fuel prices and station coordinates. Docker copies that database into the `routing-data` volume on the first start. Later starts apply migrations to the existing database. The volume persists across `docker compose down` and container recreation.
+
 ## Load fuel prices
 
 For a fresh checkout, create a virtual environment from the repository root using Python 3.12 or newer. If the project environment is already set up, activate it and skip the installation commands.
