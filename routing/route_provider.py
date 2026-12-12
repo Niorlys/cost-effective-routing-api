@@ -1,17 +1,24 @@
 import json
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 from http.client import HTTPException
+from math import ceil
+from time import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from django.core.cache import cache
+from django.utils.http import parse_http_date_safe
+
+from .geography import US_STATE_CODES
 
 
 PHOTON_URL = "https://photon.komoot.io/api/"
 OSRM_URL = "https://router.project-osrm.org/route/v1/driving/"
 OSRM_RATE_LIMIT_KEY = "routing:public-osrm-request"
+GEOCODE_CACHE_SECONDS = 24 * 60 * 60
 METERS_PER_MILE = Decimal("1609.344")
 ATTRIBUTION = "Routing by OSRM | Map data © OpenStreetMap contributors"
 
@@ -29,7 +36,13 @@ class RouteUnavailable(ValueError):
 
 
 class RouteRateLimited(ProviderError):
-    """The public OSRM server allows one routing request per second."""
+    """A public provider has reached its request limit."""
+
+    def __init__(
+        self, message: str = "Try another route request in one second.", retry_after: int = 1
+    ):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -39,8 +52,18 @@ class DrivingRoute:
 
 
 def geocode_us_location(location: str) -> tuple[float, float]:
-    query = urlencode({"q": location, "limit": 1})
-    result = _request_json(f"{PHOTON_URL}?{query}")
+    location = " ".join(location.split())
+    location_digest = sha256(location.casefold().encode()).hexdigest()
+    cache_key = f"routing:geocode:{location_digest}"
+    cached_coordinates = cache.get(cache_key)
+    if cached_coordinates is not None:
+        return cached_coordinates
+
+    parameters = {"q": location, "limit": 1}
+    _, separator, region = location.rpartition(",")
+    if separator and region.strip().upper() in US_STATE_CODES:
+        parameters["countrycode"] = "US"
+    result = _request_json(f"{PHOTON_URL}?{urlencode(parameters)}")
     try:
         match = result["features"][0]
         country = match["properties"].get("countrycode")
@@ -51,14 +74,20 @@ def geocode_us_location(location: str) -> tuple[float, float]:
         raise ProviderError("Unexpected geocoding response.") from error
     if country != "US":
         raise InvalidLocation("The location must be in the United States.")
+    cache.set(cache_key, coordinates, timeout=GEOCODE_CACHE_SECONDS)
     return coordinates
+
+
+def check_routing_rate_limit() -> None:
+    if cache.get(OSRM_RATE_LIMIT_KEY):
+        raise RouteRateLimited()
 
 
 def get_driving_route(start: tuple[float, float], finish: tuple[float, float]) -> DrivingRoute:
     path = ";".join(f"{longitude},{latitude}" for longitude, latitude in (start, finish))
     query = urlencode({"geometries": "geojson", "overview": "full", "generate_hints": "false"})
     if not cache.add(OSRM_RATE_LIMIT_KEY, True, timeout=1):
-        raise RouteRateLimited("Try another route request in one second.")
+        raise RouteRateLimited()
 
     result = _request_json(f"{OSRM_URL}{path}?{query}", check_route_error=True)
     if result.get("code") in ("NoRoute", "NoSegment"):
@@ -96,10 +125,14 @@ def _request_json(url: str, *, check_route_error: bool = False) -> dict:
             result = json.load(response, parse_float=Decimal)
     except HTTPError as error:
         with error:
+            if error.code == 429:
+                headers = error.headers or {}
+                retry_after = _retry_after_seconds(headers.get("Retry-After", ""))
+                raise RouteRateLimited("A route provider is rate-limited.", retry_after) from error
             # OSRM returns a 400 response for an unreachable route or unsnappable point.
             if check_route_error and error.code == 400:
                 try:
-                    result = json.load(error)
+                    result = json.load(error, parse_float=Decimal)
                 except (HTTPException, OSError, ValueError):
                     pass
                 else:
@@ -112,6 +145,14 @@ def _request_json(url: str, *, check_route_error: bool = False) -> dict:
     if not isinstance(result, dict):
         raise ProviderError("The routing provider did not return a JSON object.")
     return result
+
+
+def _retry_after_seconds(value: str) -> int:
+    try:
+        return max(1, int(value))
+    except ValueError:
+        retry_time = parse_http_date_safe(value)
+        return max(1, ceil(retry_time - time())) if retry_time is not None else 1
 
 
 def _coordinates(point: list) -> tuple[float, float]:

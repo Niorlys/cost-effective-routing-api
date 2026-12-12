@@ -6,14 +6,11 @@ from math import cos, hypot, isfinite, radians
 from statistics import median
 
 from .fuel_optimizer import MAX_RANGE_MILES, FuelCandidate, FuelPlan, optimize_fuel_stops
+from .geography import US_STATE_CODES
 from .models import FuelPrice, FuelStation
 
 
 MILES_PER_DEGREE = radians(1) * 3958.76
-US_STATE_CODES = (
-    "AK AL AR AZ CA CO CT DC DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT "
-    "NC ND NE NH NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY"
-).split()
 
 
 def plan_fuel_stops(
