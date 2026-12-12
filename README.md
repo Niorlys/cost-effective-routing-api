@@ -67,9 +67,9 @@ curl -X POST http://127.0.0.1:8000/api/route/ \
   -d '{"start":"Boston, MA","finish":"Providence, RI"}'
 ```
 
-The API uses [Photon](https://github.com/komoot/photon#demo-server) to resolve the two locations and [OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) to calculate the driving route. Both demos work without an API key. Locations ending in a U.S. state abbreviation are searched within the United States. Successful geocodes are cached for 24 hours, so each route uses up to two geocoding calls and one directions call.
+The API uses [Photon](https://github.com/komoot/photon#demo-server) to resolve the two locations concurrently and [OSRM](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server) to calculate the driving route. Both demos work without an API key. Locations ending in a U.S. state abbreviation are searched within the United States. Successful geocodes are cached for 24 hours. Successful OSRM routes are cached for one hour by their ordered pair of coordinates. The fuel plan uses the prices in the database on every request.
 
-The local cache enforces the OSRM demo's one-request-per-second limit for a single Django process. The API returns HTTP `429` with `Retry-After` when the local limit is reached or an upstream provider is rate-limited.
+Both in-memory caches are local to each Django process and reset on restart. The route cache holds up to 64 entries and evicts routes independently of geocodes. The default cache enforces the OSRM demo's one-request-per-second limit for requests that need a new route. The API returns HTTP `429` with `Retry-After` when the local limit is reached or an upstream provider is rate-limited.
 
 The response includes the driving distance, fuel totals, and the planned purchases. The `map` field is a GeoJSON `FeatureCollection` with the route line and a point for each fuel stop. The Boston example fits within the starting tank's range. For a longer example, use `Chicago, IL` and `Dallas, TX` after loading the bundled coordinates. When a route exists but the available stations cannot cover it, the API returns HTTP `422` with the route map and an explanation.
 
