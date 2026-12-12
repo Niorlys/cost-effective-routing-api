@@ -17,9 +17,12 @@ from routing.route_provider import (
     get_driving_route,
 )
 from routing.services import plan_fuel_stops
-
+from enum import StrEnum
 from .serializers import RouteRequestSerializer, RouteResponseSerializer
 
+class RouteStatus(StrEnum):
+    START = "start"
+    FINISH = "finish"
 
 @api_view(["POST"])
 def calculate_route(request):
@@ -29,7 +32,7 @@ def calculate_route(request):
     try:
         check_routing_rate_limit()
         locations = []
-        for field in ("start", "finish"):
+        for field in (RouteStatus.START, RouteStatus.FINISH):
             try:
                 locations.append(geocode_us_location(serializer.validated_data[field]))
             except InvalidLocation as error:
