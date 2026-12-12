@@ -27,6 +27,12 @@ from .serializers import RouteRequestSerializer, RouteResponseSerializer
 
 
 def _resolve_locations(start: str, finish: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Return the start and finish coordinates in (longitude, latitude) order.
+
+    Reuse cached geocodes and look up distinct uncached locations concurrently
+    after checking the OSRM rate limit. Raise a field-specific ValidationError
+    if Photon cannot resolve a location in the United States.
+    """
     locations = {"start": " ".join(start.split()), "finish": " ".join(finish.split())}
     keys = {field: geocode_cache_key(location) for field, location in locations.items()}
     coordinates = cache.get_many(keys.values())
